@@ -3,13 +3,12 @@
 Voici plusieurs axes d'amélioration pour transformer ce mélangeur magnétique DIY en un outil de laboratoire professionnel.
 
 ## 1. Contrôle en Boucle Fermée (PID Control)
-Actuellement, le code envoie un signal PWM constant.
-- **Amélioration :** Implémenter un régulateur PID (Proportionnel, Intégral, Dérivé).
+(IMPLÉMENTÉ) Régulateur PI avec anticipation issue de la calibration.
 - **Avantage :** Le mélangeur maintiendra exactement le même RPM même si la viscosité du liquide change (ex: ajout de polymères ou changement de température).
 
 ## 2. Détection de Découplage Magnétique (IMPLÉMENTÉ)
 Le "saut" du barreau magnétique est un problème courant.
-- **Fonctionnalité :** Le code surveille désormais le RPM par rapport à la consigne. Si le RPM est nul alors que la puissance est élevée (>30%), le système passe en mode `DECOUPLED`.
+- **Fonctionnalité :** Un capteur Hall validé par la calibration compare la vitesse du barreau à celle du ventilateur. En cas de désynchronisation, le système passe en mode `DECOUPLED`.
 - **Action :** Le ventilateur s'arrête par sécurité. L'utilisateur peut relancer manuellement.
 - **Soft Start :** Une rampe progressive a été ajoutée pour éviter le décrochage lors des accélérations brusques.
 
@@ -28,4 +27,4 @@ L'ESP32-S3 possède le WiFi.
 
 ## 6. Modes de Mélange Avancés
 - **Mode Pulsé :** Alterner entre haute et basse vitesse pour créer des turbulences spécifiques.
-- **Minuteur avec Alarme (IMPLÉMENTÉ) :** Programmer une durée de mélange via l'encodeur (appui court pour basculer en mode Timer). Un buzzer (GPIO 15) retentit à la fin du compte à rebours ou en cas de découplage.
+- **Minuteur avec Alarme (IMPLÉMENTÉ) :** Programmer une durée de mélange via l'encodeur (appui de 1 s). Un buzzer (GPIO 15) retentit à la fin du compte à rebours ou en cas de découplage.

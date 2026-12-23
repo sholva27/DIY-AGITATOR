@@ -1,43 +1,77 @@
-# Manuel de Câblage (Wiring Guide)
+# Câblage
 
-Ce document détaille le raccordement électrique pour le Magnetic Stirrer sur base ESP32-S3.
+Ce schéma correspond à `PWM_INVERTED 1` dans `stirrer_project/config.h`. Il n'a pas encore été validé sur banc : suivre la mise en service en fin de page.
 
-## 1. Schéma des Signaux
+## 1. Broches ESP32-S3
 
-Le câblage des entrées/sorties logiques doit respecter les broches suivantes :
+| Composant | GPIO | Raccordement |
+| :--- | :--- | :--- |
+| Liaison bioréacteur | 4 (RX), 5 (TX) | UART 3,3 V, 115200 bauds |
+| Capteur Hall (option) | 6 | Alimenté en 5 V ; sortie collecteur ouvert, 10 kΩ vers **3,3 V** |
+| Coupure 12 V | 7 | Étage A |
+| OLED 0,96" | 8 (SDA), 9 (SCL) | 3,3 V, adresse 0x3C |
+| Encodeur EC11 | 10 (CLK), 11 (DT), 12 (SW) | Commun au GND |
+| Tacho ventilateur | 13 | Étage C |
+| PWM ventilateur | 14 | Étage B |
+| Buzzer actif | 15 | Moins de 20 mA, sinon via un transistor |
+| LED RGB anode commune | 16, 17, 18 | 220 Ω par couleur, anode au 3,3 V |
 
-| Composant | Broche ESP32-S3 | Type | Note |
-| :--- | :--- | :--- | :--- |
-| **Lien Bioréacteur** | GPIO 4 (RX), 5 (TX) | UART | Liaison Serial1 |
-| **Capteur Hall** | GPIO 6 | Entrée | Mesure directe du barreau |
-| **Kill Switch** | GPIO 7 | Sortie | Sécurité MOSFET |
-| **Écran OLED** | GPIO 8 (SDA), 9 (SCL)| I2C | Adresse 0x3C |
-| **Encodeur EC11** | GPIO 10, 11, 12 | Entrées | CLK, DT, SW |
-| **Ventilateur (Tacho)**| GPIO 13 | Entrée | **Pull-up 10k vers 3.3V requis** |
-| **Ventilateur (PWM)** | GPIO 14 | Sortie | 25kHz / 3.3V |
-| **Buzzer Actif** | GPIO 15 | Sortie | <20mA (sinon transistor) |
-| **LED RGB** | GPIO 16, 17, 18 | Sorties | **Résistances 220Ω requises** |
+La carte doit être un **ESP32-S3** dont les GPIO 4 à 18 sont libres. Sur un ESP32 classique, les GPIO 6 à 11 sont réservés à la mémoire flash.
 
-### Précautions Signaux :
-- **LED RGB :** Intercaler des résistances de 220 à 330 Ω sur chaque couleur.
-- **Tacho :** Résistance de 10kΩ entre GPIO 13 et le 3.3V de l'ESP32 est impérative.
+## 2. Étage A : coupure du 12 V
 
-## 2. Alimentation et Masse (GND)
+| Composant | Broche | Reliée à |
+| :--- | :--- | :--- |
+| Q1 IRF9540N (canal P) | Source | +12 V |
+| | Drain | +12 V du ventilateur (fil jaune) |
+| | Grille | Nœud G |
+| R1 10 kΩ | | Entre nœud G et +12 V |
+| R2 1 kΩ | | Entre nœud G et collecteur de Q2 |
+| Q2 2N2222 | Émetteur | GND |
+| | Base | Nœud B |
+| R3 4,7 kΩ | | Entre nœud B et GPIO 7 |
+| R4 10 kΩ | | Entre nœud B et GND |
+| D1 1N5819 | Cathode (trait) | Drain de Q1 |
+| | Anode | GND |
+| C1 100 µF, 25 V | + / - | +12 V / GND |
 
-Le système utilise une alimentation **Regulée 12V DC (Switching)**.
+- R4 maintient Q2 bloqué quand le GPIO 7 est en haute impédance (démarrage, redémarrage) : le ventilateur reste coupé. **Ne pas l'omettre.**
+- R1 et R2 donnent environ -10,9 V entre grille et source de Q1, dans sa limite de ±20 V.
 
-### Architecture de puissance :
-1.  **12V via Kill Switch (MOSFET) :** Alimente le ventilateur PC. Cette ligne est physiquement coupée en mode OFF pour assurer l'arrêt total.
-2.  **Buck Converter (LM2596) :** Abaisse le 12V permanent vers 5V pour l'ESP32-S3.
-3.  **Masse Commune (GND) :** Toutes les masses (Alim 12V, Buck, ESP32, Modules) doivent être interconnectées.
+## 3. Étage B : PWM
 
-### Note sur le ventilateur 4 fils :
-Sur un ventilateur 4 fils, le 12V reste normalement présent en permanence et le contrôle se fait par le signal PWM. Cependant, beaucoup de ventilateurs conservent un régime minimal même à 0% de PWM. Le **Kill Switch** (piloté par le GPIO 7) permet de couper totalement l'alimentation 12V du ventilateur, garantissant un arrêt complet (0 RPM) et servant de sécurité en cas de perte du signal de commande.
+| Composant | Broche | Reliée à |
+| :--- | :--- | :--- |
+| Q3 2N2222 | Collecteur | PWM du ventilateur (fil bleu) |
+| | Émetteur | GND |
+| | Base | Nœud P |
+| R5 4,7 kΩ | | Entre nœud P et GPIO 14 |
+| R6 10 kΩ | | Entre nœud P et GND |
 
-### Dimensionnement de l'alimentation :
-- **Logique :** L'ESP32-S3 et les modules consomment environ 0.3A en pic (Comms WiFi).
-- **Ventilateur :** Vérifiez l'étiquette (ex: 0.20A). Prévoyez une marge de 1.5x pour l'appel de courant au démarrage.
-- **Verdict :** Un adaptateur **12V / 2A (24W)** est recommandé pour la plupart des configurations. Un adaptateur de 1A ne suffira que pour les ventilateurs très basse consommation.
+La ligne PWM d'un ventilateur 4 fils est tirée en interne vers une tension pouvant atteindre 5 V, que l'ESP32-S3 ne tolère pas. Q3 l'isole et inverse le signal, ce que le firmware compense.
 
----
-**Attention :** Un adaptateur sous-dimensionné ou non-régulé provoquera des "brown-outs" (chutes de tension) au démarrage du moteur, faisant redémarrer l'ESP32 en boucle.
+**Câblage direct du GPIO 14 déjà réalisé :** mettre `PWM_INVERTED` à 0, après avoir vérifié au multimètre que la ligne PWM ne dépasse pas 3,3 V.
+
+## 4. Étage C : tachymètre
+
+| Composant | Raccordement |
+| :--- | :--- |
+| R7 10 kΩ | Entre tacho (fil vert) et 3,3 V |
+| R8 1 kΩ | Entre tacho et GPIO 13 |
+| C2 10 nF | Entre GPIO 13 et GND |
+
+R8 et C2 filtrent les parasites du PWM à 25 kHz. Ne jamais tirer le tacho vers 5 V ou 12 V.
+
+## 5. Alimentation
+
+- Adaptateur 12 V DC régulé, isolé, 2 A.
+- Convertisseur buck (LM2596) réglé à **5,0 V avant** de brancher l'ESP32, alimenté par le 12 V permanent (en amont de Q1).
+- Toutes les masses reliées entre elles.
+
+## 6. Mise en service
+
+1. **Ventilateur débranché, 10 kΩ entre le drain de Q1 et GND :** sous 12 V, le drain doit être proche de 0 V à l'arrêt, y compris pendant un appui sur RESET.
+2. **Ventilateur branché, sans flacon :** régler une consigne de 30 % et démarrer. Le ventilateur doit partir doucement.
+3. **Débrancher le fil tacho en marche :** arrêt et alarme `FAN STALL` en 2 s environ.
+4. **Calibrer** (voir `HARDWARE.md`), sans flacon ni barreau.
+5. **Flacon d'eau et barreau :** monter progressivement jusqu'à la vitesse de décrochage, puis travailler nettement en dessous.

@@ -1,43 +1,38 @@
-# Bioreactor Integration Guide
+# Bioreactor Integration
 
-## 1. Data Integrity (CRC8 Protected)
+Frames are defined in `stirrer_project/protocol.h`, with a CRC8 (Dallas/Maxim) on both links. Invalid frames, and setpoints above 100 %, are ignored.
 
-All communication over ESP-NOW and Serial1 uses framed packets with a CRC8 checksum.
+## Command (master to stirrer, 5 bytes)
 
-### Master -> Stirrer (Command - 0xAA)
-```cpp
-#pragma pack(push, 1)
-typedef struct {
-  uint8_t start_byte;   // 0xAA
-  uint8_t version;      // 0x02
-  uint8_t target_speed; // 0-100%
-  uint8_t command;      // 1: Lock local encoder, 0: Unlock
-  uint8_t crc8;
-} stirrer_command_t;
-#pragma pack(pop)
-```
+| Field | Value |
+| :--- | :--- |
+| `start_byte` | 0xAA |
+| `version` | 0x02 |
+| `target_speed` | 0 to 100 % |
+| `command` | 1: take control, 0: release |
+| `crc8` | on the first 4 bytes |
 
-### Stirrer -> Master (Telemetry - 0xBB)
-```cpp
-#pragma pack(push, 1)
-typedef struct {
-  uint8_t start_byte;   // 0xBB
-  uint8_t version;      // 0x02
-  uint8_t mode;         // 0:IDLE, 1:LOCAL, 2:REM_LOCK, 3:STOPPED, 4:STALL, 5:DECOUPLED, 6:TIMER_DONE, 7:SERIAL_CTL
-  uint8_t setpoint;     // Current target %
-  int16_t bar_rpm;      // Real bar RPM
-  int16_t fan_rpm;      // Internal fan RPM
-  uint16_t current_ma;  // Placeholder (INA219)
-  int16_t temp_c;       // Temperature in 0.1C steps (e.g. 255 = 25.5C)
-  uint32_t timer_rem;   // Remaining seconds
-  uint8_t crc8;
-} stirrer_telemetry_t;
-#pragma pack(pop)
-```
+- **Repeat the command every second.** Without a valid command for 5 s the stirrer stops (`LINK LOST`), over ESP-NOW **and** serial. It resumes when commands return.
+- Release with a non-zero speed keeps running under local control. Release with 0 stops.
+- After a fault, the master must send 0 % once before it can restart. After a local stop (`STOPPED`), only a press on the knob clears it.
+- One master at a time: while one link has control, the other is ignored.
 
-## 2. Master Heartbeat
-In `REMOTE_LOCKED` mode, the stirrer expects a command/heartbeat every 5 seconds. If communication is lost, it will perform a safety shutdown (system_on = false).
+## Telemetry (stirrer to master, 17 bytes, every second)
 
-## 3. Communication Hardware
-- **Lien Bioréacteur (Serial):** Uses GPIO 4 (RX) and 5 (TX). Compatible with TTL levels.
-- **ESP-NOW:** Peer-to-peer 2.4GHz communication. Ensure both devices are on the same WiFi channel.
+| Field | Type | Value |
+| :--- | :--- | :--- |
+| `start_byte`, `version` | uint8 | 0xBB, 0x02 |
+| `mode` | uint8 | 0 IDLE, 1 LOCAL, 2 REMOTE_LOCKED, 3 STOPPED, 4 FAN_STALL, 5 DECOUPLED, 6 TIMER_DONE, 7 SERIAL_CTL, 8 OVERSPEED, 9 CALIBRATING, 10 LINK_LOST, 11 CAL_FAILED |
+| `setpoint` | uint8 | % |
+| `bar_rpm` | int16 | -1 if there is no usable Hall sensor |
+| `fan_rpm` | int16 | |
+| `current_ma` | uint16 | 0xFFFF: no sensor fitted |
+| `temp_c` | int16 | 0.1 °C, -32768: no sensor fitted |
+| `timer_rem` | uint32 | seconds |
+| `crc8` | uint8 | |
+
+## Links
+
+- **Serial:** GPIO 4 (RX) and 5 (TX), 115200 baud, 3.3 V levels, common ground.
+- **ESP-NOW pairing:** by default no master is accepted. Set the stirrer MAC (printed on its serial port at boot) in the client, power the client, then power the stirrer with the knob held down. The first valid master is stored. Pairing filters on the MAC address and does not encrypt the link.
+- Both boards use WiFi channel 1 (`ESPNOW_CHANNEL`). A master connected to a WiFi network follows that network's channel, which must then be the same.

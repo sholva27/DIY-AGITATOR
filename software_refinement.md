@@ -29,5 +29,5 @@ If you are NOT using a 4-wire fan and are instead haching the 12V line with a MO
 - **Encoder Polling:** Use interrupts (as implemented in `stirrer_project.ino`) rather than polling for instant feedback.
 
 ## 5. Security & Safety
-- **ESP-NOW Pairing:** Implement a "pairing mode" where the stirrer only accepts commands from a Master MAC address stored in NVS (Preferences).
+- **ESP-NOW Pairing (implemented):** The stirrer only accepts commands from a Master MAC address stored in NVS (Preferences).
 - **Serial CRC:** Always verify the CRC8 of incoming serial packets. Malformed packets can cause sudden RPM jumps.
